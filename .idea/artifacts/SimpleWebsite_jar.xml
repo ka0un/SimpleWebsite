@@ -1,0 +1,8 @@
+<component name="ArtifactManager">
+  <artifact type="jar" name="SimpleWebsite:jar">
+    <output-path>$PROJECT_DIR$/out/artifacts/SimpleWebsite_jar</output-path>
+    <root id="archive" name="SimpleWebsite.jar">
+      <element id="module-output" name="SimpleWebsite" />
+    </root>
+  </artifact>
+</component>
