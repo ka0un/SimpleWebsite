@@ -16,8 +16,11 @@ public class MainConfig {
     public int port;
     public boolean useSSL,
    whitelistPlaceholders,
-    apiOnly;
-    public String[] placeholderWhitelist;
+    apiOnly,
+           readOnly,
+           disableCompression;
+   public String[] placeholderWhitelist;
+   public String[] allowedIps;
 
 
     public MainConfig(SimpleWebsite plugin) {
@@ -29,6 +32,7 @@ public class MainConfig {
         loadWebServer();
         loadSSL();
         loadapi();
+        loadSecurity();
     }
 
     private void loadWebServer() {
@@ -49,6 +53,12 @@ public class MainConfig {
         whitelistPlaceholders = api.getBoolean("whitelistPlaceholders");
         placeholderWhitelist = api.getStringList("placeholder-whitelist").toArray(new String[0]);
         apiOnly = api.getBoolean("apiOnly");
+    }
+
+    private void loadSecurity() {
+        readOnly = config.getBoolean("security.readOnly", true);
+        disableCompression = config.getBoolean("security.disableCompression", true);
+        allowedIps = config.getStringList("security.allowedIps").toArray(new String[0]);
     }
 
 }

@@ -11,6 +11,7 @@ import org.kasun.website.SimpleWebsite;
 import org.kasun.website.Utils.PlaceholderAPIIntegration;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.HashMap;
@@ -22,6 +23,9 @@ public class WebsiteHandler implements HttpHandler {
     private String indexFile;
     private Plugin plugin;
     private boolean apiOnly;
+    private final boolean readOnly;
+    private final boolean disableCompression;
+    private final String[] allowedIps;
     SimpleWebsite sw = SimpleWebsite.getInstance();
 
     public WebsiteHandler(String webfolder, String indexFile, Plugin plugin, boolean apiOnly) {
@@ -29,10 +33,26 @@ public class WebsiteHandler implements HttpHandler {
         this.indexFile = indexFile;
         this.plugin = plugin;
         this.apiOnly = apiOnly;
+        readOnly = sw.getMainManager().getConfigManager().getMainConfig().readOnly;
+        disableCompression = sw.getMainManager().getConfigManager().getMainConfig().disableCompression;
+        allowedIps = sw.getMainManager().getConfigManager().getMainConfig().allowedIps;
     }
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
+        applySecurityHeaders(exchange);
+
+        if (!isIpAllowed(exchange)) {
+            sendPlainTextResponse(exchange, 403, "Forbidden");
+            return;
+        }
+
+        if (readOnly && !isReadOnlyMethod(exchange.getRequestMethod())) {
+            exchange.getResponseHeaders().set("Allow", "GET, HEAD");
+            sendPlainTextResponse(exchange, 405, "Method Not Allowed");
+            return;
+        }
+
         String requestPath = exchange.getRequestURI().getPath();
 
         if (requestPath.startsWith("/api/random/")) {
@@ -73,22 +93,28 @@ public class WebsiteHandler implements HttpHandler {
             requestPath = indexFile; // Default file to serve
         }
 
-        String websitefilepath = plugin.getDataFolder() + "/public/" + webfolder + "/" + requestPath;
-        File websiteFile = new File(websitefilepath);
+        String normalizedPath = requestPath.startsWith("/") ? requestPath.substring(1) : requestPath;
+        File rootFolder = new File(plugin.getDataFolder() + "/public/" + webfolder).getCanonicalFile();
+        File websiteFile = new File(rootFolder, normalizedPath).getCanonicalFile();
+
+        if (!websiteFile.getPath().startsWith(rootFolder.getPath() + File.separator) && !websiteFile.equals(rootFolder)) {
+            sendPlainTextResponse(exchange, 403, "Forbidden");
+            return;
+        }
 
         if (websiteFile.exists() && !websiteFile.isDirectory()) {
             byte[] fileBytes = Files.readAllBytes(Paths.get(websiteFile.getAbsolutePath()));
+            String contentType = Files.probeContentType(websiteFile.toPath());
+            if (contentType != null) {
+                exchange.getResponseHeaders().set("Content-Type", contentType);
+            }
 
             exchange.sendResponseHeaders(200, fileBytes.length);
             try (OutputStream os = exchange.getResponseBody()) {
                 os.write(fileBytes);
             }
         } else {
-            String response = "File not found";
-            exchange.sendResponseHeaders(404, response.length());
-            try (OutputStream os = exchange.getResponseBody()) {
-                os.write(response.getBytes());
-            }
+            sendPlainTextResponse(exchange, 404, "File not found");
         }
     }
 
@@ -325,5 +351,41 @@ public class WebsiteHandler implements HttpHandler {
             os.write(jsonResponse.getBytes());
         }
     }
-}
 
+    private void applySecurityHeaders(HttpExchange exchange) {
+        exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+        exchange.getResponseHeaders().set("X-Frame-Options", "DENY");
+        exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
+        exchange.getResponseHeaders().set("Content-Security-Policy", "default-src 'self'");
+        exchange.getResponseHeaders().set("Permissions-Policy", "geolocation=(), microphone=(), camera=()");
+        if (disableCompression) {
+            exchange.getResponseHeaders().set("Content-Encoding", "identity");
+        }
+    }
+
+    private boolean isReadOnlyMethod(String method) {
+        return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
+    }
+
+    private boolean isIpAllowed(HttpExchange exchange) {
+        if (allowedIps == null || allowedIps.length == 0) {
+            return true;
+        }
+        String remoteIp = exchange.getRemoteAddress().getAddress().getHostAddress();
+        for (String allowedIp : allowedIps) {
+            if (allowedIp != null && allowedIp.equalsIgnoreCase(remoteIp)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void sendPlainTextResponse(HttpExchange exchange, int statusCode, String response) throws IOException {
+        byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=UTF-8");
+        exchange.sendResponseHeaders(statusCode, bytes.length);
+        try (OutputStream os = exchange.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+}

@@ -50,3 +50,18 @@ api:
   placeholder-whitelist:
     - 'server_online'
     - 'server_max_players'
+
+security:
+  readOnly: true
+    # When true, only GET and HEAD requests are allowed.
+    # This keeps the website content read-only.
+
+  disableCompression: true
+    # Keep HTTP compression disabled to reduce compression-related attack risks.
+
+  allowedIps: []
+    # Optional allowlist of client IP addresses that can access the website/API.
+    # Leave empty [] to allow all IP addresses.
+    # Example:
+    # - '127.0.0.1'
+    # - '192.168.1.50'
